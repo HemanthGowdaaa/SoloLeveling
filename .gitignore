@@ -28,3 +28,4 @@ coverage/
 # Editor
 .vscode/
 .idea/
+/dump
