@@ -31,6 +31,7 @@ import React, {
   useMemo,
 } from 'react';
 import { STORAGE_KEYS, storageGet, storageSet, storageWipeAll } from '../utils/storage';
+import profileService from '../api/profileService';
 
 // ── Ranks lookup ───────────────────────────────────────────
 export const RANKS = [
@@ -201,6 +202,33 @@ export function ProfileProvider({ children, onLevelUp }) {
     }
   );
 
+  // ── Loading & error state for API calls ──
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [error, setError] = React.useState(null);
+  const [hasInitialized, setHasInitialized] = React.useState(false);
+
+  // ── Fetch profile from API on mount ──
+  useEffect(() => {
+    const fetchProfile = async () => {
+      try {
+        setIsLoading(true);
+        setError(null);
+        const profileData = await profileService.getProfile();
+        dispatch({ type: PROFILE_ACTIONS.HYDRATE, payload: profileData });
+        setHasInitialized(true);
+      } catch (err) {
+        console.error('Failed to fetch profile from API:', err);
+        setError(err.message);
+        // Fallback: keep localStorage-initialized state
+        setHasInitialized(true);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    fetchProfile();
+  }, []); // Only run once on mount
+
   // ── Persist to localStorage on every state change ──
   useEffect(() => {
     // Strip internal-only flags before persisting
@@ -287,6 +315,10 @@ export function ProfileProvider({ children, onLevelUp }) {
     aiApiKey:      state.aiApiKey,
     // Derived
     ...derived,
+    // API state
+    isLoading,
+    error,
+    hasInitialized,
     // Actions
     setName,
     applyQuestReward,
@@ -294,7 +326,7 @@ export function ProfileProvider({ children, onLevelUp }) {
     unlockAchievement,
     setAiKey,
     resetProfile,
-  }), [state, derived, setName, applyQuestReward, addBonusXP, unlockAchievement, setAiKey, resetProfile]);
+  }), [state, derived, isLoading, error, hasInitialized, setName, applyQuestReward, addBonusXP, unlockAchievement, setAiKey, resetProfile]);
 
   return (
     <ProfileContext.Provider value={value}>

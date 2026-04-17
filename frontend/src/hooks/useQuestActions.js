@@ -22,6 +22,7 @@ import { useCallback } from 'react';
 import { useProfile }  from '../context/ProfileContext';
 import { useQuests }   from '../context/QuestContext';
 import { useAchievements } from './useAchievements';
+import questService from '../api/questService';
 
 // Quest-engine pure functions (no React, no state)
 import {
@@ -76,6 +77,11 @@ export function useQuestActions({ onToast, onLevelUp } = {}) {
     profile.applyQuestReward(quest);
     onToast?.(`+${quest.xp} XP`);
 
+    // Send completion to backend (fire and forget with error logging)
+    questService.completeQuest(questId).catch((err) => {
+      console.error('Failed to sync quest completion to backend:', err);
+    });
+
     // Check streak AFTER profile update — use the NEXT streak value
     const today     = todayKey();
     const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
@@ -94,6 +100,14 @@ export function useQuestActions({ onToast, onLevelUp } = {}) {
 
     profile.applyQuestReward(quest);
     onToast?.(`+${quest.xp} XP`);
+
+    // Send completion to backend (fire and forget with error logging)
+    if (quest.id) {
+      questService.completeQuest(quest.id).catch((err) => {
+        console.error('Failed to sync special quest completion to backend:', err);
+      });
+    }
+
     checkAchievements();
   }, [quests, profile, onToast, checkAchievements]);
 

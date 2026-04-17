@@ -24,6 +24,7 @@ import React, {
   useMemo,
 } from 'react';
 import { STORAGE_KEYS, storageGet, storageSet } from '../utils/storage';
+import questService from '../api/questService';
 
 // ── Default state ──────────────────────────────────────────
 const QUEST_DEFAULTS = {
@@ -129,6 +130,38 @@ export function QuestProvider({ children }) {
       return { ...QUEST_DEFAULTS, ...saved };
     }
   );
+
+  // ── Loading & error state for API calls ──
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [error, setError] = React.useState(null);
+  const [hasInitialized, setHasInitialized] = React.useState(false);
+
+  // ── Fetch daily quests from API on mount ──
+  useEffect(() => {
+    const fetchQuests = async () => {
+      try {
+        setIsLoading(true);
+        setError(null);
+        const questsData = await questService.getDailyQuests();
+        // questsData should be an array; wrap it and set as dailyQuests
+        const today = new Date().toISOString().slice(0, 10);
+        dispatch({
+          type: QUEST_ACTIONS.SET_DAILY_QUESTS,
+          payload: { quests: questsData, date: today, aiMode: false },
+        });
+        setHasInitialized(true);
+      } catch (err) {
+        console.error('Failed to fetch daily quests from API:', err);
+        setError(err.message);
+        // Fallback: keep localStorage-initialized state
+        setHasInitialized(true);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    fetchQuests();
+  }, []); // Only run once on mount
 
   // ── Persist to localStorage on every state change ──
   useEffect(() => {
@@ -239,6 +272,10 @@ export function QuestProvider({ children }) {
     isGenerating:  state.isGenerating,
     // Derived
     ...derived,
+    // API state
+    isLoading,
+    error,
+    hasInitialized,
     // Actions (low-level — prefer useQuestActions for coordinated logic)
     setGenerating,
     setDailyQuests,
@@ -248,6 +285,7 @@ export function QuestProvider({ children }) {
     resetQuests,
   }), [
     state, derived,
+    isLoading, error, hasInitialized,
     setGenerating, setDailyQuests, setSpecialQuest,
     completeDailyQuest, completeSpecialQuest, resetQuests,
   ]);
