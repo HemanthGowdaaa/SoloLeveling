@@ -66,6 +66,46 @@ class Command(BaseCommand):
                 'xp_reward': 20,
                 'is_daily': True,
             },
+            {
+                'title': 'Solve 3 LeetCode Easy Problems',
+                'description': 'Sharpen your algorithm instincts. Pick 3 easy data-structure problems, solve each one, and write a 2-line comment explaining your approach.',
+                'category': 'brain',
+                'difficulty': 'medium',
+                'xp_reward': 25,
+                'is_daily': True,
+            },
+            {
+                'title': 'Study the Two-Pointer Technique',
+                'description': 'Learn the two-pointer pattern from scratch. Implement 2 problems using it and explain when to use it vs brute force.',
+                'category': 'brain',
+                'difficulty': 'medium',
+                'xp_reward': 30,
+                'is_daily': True,
+            },
+            {
+                'title': 'Implement Binary Search from Memory',
+                'description': 'Close all tabs. Write binary search from memory. Then test it with 5 different arrays. Note where you hesitated.',
+                'category': 'brain',
+                'difficulty': 'easy',
+                'xp_reward': 20,
+                'is_daily': True,
+            },
+            {
+                'title': 'Validate a Startup Idea in 20 Minutes',
+                'description': 'Pick any problem you noticed this week. Write: (1) The problem, (2) Your solution, (3) Target user, (4) Why now. Max 200 words total.',
+                'category': 'builder',
+                'difficulty': 'medium',
+                'xp_reward': 25,
+                'is_daily': True,
+            },
+            {
+                'title': 'Analyze a Company Stock Chart',
+                'description': 'Pick any listed company you are curious about. Study its 1-year chart. Identify: the trend direction, key support/resistance, and 1 notable event.',
+                'category': 'finance',
+                'difficulty': 'medium',
+                'xp_reward': 25,
+                'is_daily': True,
+            },
         ]
 
         quest_count = 0

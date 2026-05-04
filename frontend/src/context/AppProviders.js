@@ -21,17 +21,10 @@ import { AuthProvider }    from './AuthContext';
 import { ProfileProvider } from './ProfileContext';
 import { QuestProvider }   from './QuestContext';
 
-/**
- * @param {React.ReactNode} children
- * @param {function}        onLevelUp  — (newLevel: number) => void
- *                                       Passed through to ProfileProvider so
- *                                       App can trigger the LevelUp overlay
- *                                       without ProfileContext knowing about UI.
- */
-export default function AppProviders({ children, onLevelUp }) {
+export default function AppProviders({ children }) {
   return (
     <AuthProvider>
-      <ProfileProvider onLevelUp={onLevelUp}>
+      <ProfileProvider>
         <QuestProvider>
           {children}
         </QuestProvider>

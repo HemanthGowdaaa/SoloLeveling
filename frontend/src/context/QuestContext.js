@@ -25,6 +25,8 @@ import React, {
 } from 'react';
 import { STORAGE_KEYS, storageGet, storageSet } from '../utils/storage';
 import questService from '../api/questService';
+import { getCatMeta } from '../data/categories';
+import { useAuth } from './AuthContext';
 
 // ── Default state ──────────────────────────────────────────
 const QUEST_DEFAULTS = {
@@ -35,7 +37,26 @@ const QUEST_DEFAULTS = {
   lastQuestDate: null, // 'YYYY-MM-DD' — the date quests were last generated
   aiMode:        false,
   isGenerating:  false,
+  isLoading:     true,  // Add loading flag
 };
+
+function normalizeQuest(quest) {
+  const cat = quest.cat ?? quest.category ?? 'general';
+  const catMeta = getCatMeta(cat);
+  return {
+    id: quest.id,
+    title: quest.title,
+    desc: quest.desc ?? quest.description ?? '',
+    cat,
+    diff: quest.diff ?? quest.difficulty ?? 'medium',
+    xp: quest.xp ?? quest.xp_reward ?? 0,
+    completed: quest.completed ?? false,
+    type: quest.type ?? (quest.is_daily ? 'daily' : 'special') ?? 'daily',
+    aiGenerated: quest.aiGenerated ?? quest.is_ai_generated ?? false,
+    steps: quest.steps ?? [],
+    skill: catMeta.skill,
+  };
+}
 
 // ── Action types ───────────────────────────────────────────
 export const QUEST_ACTIONS = {
@@ -65,7 +86,7 @@ function questReducer(state, action) {
   switch (action.type) {
 
     case QUEST_ACTIONS.HYDRATE:
-      return { ...QUEST_DEFAULTS, ...action.payload };
+      return { ...QUEST_DEFAULTS, ...action.payload, isLoading: false };
 
     case QUEST_ACTIONS.SET_GENERATING:
       return { ...state, isGenerating: action.payload };
@@ -121,14 +142,11 @@ const QuestContext = createContext(null);
 
 // ── Provider ───────────────────────────────────────────────
 export function QuestProvider({ children }) {
-  // ── Initialise from localStorage ──
+  // ── Initialise with loading state ──
   const [state, dispatch] = useReducer(
     questReducer,
     QUEST_DEFAULTS,
-    () => {
-      const saved = storageGet(STORAGE_KEYS.QUESTS, {});
-      return { ...QUEST_DEFAULTS, ...saved };
-    }
+    () => QUEST_DEFAULTS
   );
 
   // ── Loading & error state for API calls ──
@@ -137,23 +155,28 @@ export function QuestProvider({ children }) {
   const [hasInitialized, setHasInitialized] = React.useState(false);
 
   // ── Fetch daily quests from API on mount ──
+  const { isAuthenticated } = useAuth();
   useEffect(() => {
+    if (!isAuthenticated) return;
+
     const fetchQuests = async () => {
       try {
         setIsLoading(true);
         setError(null);
         const questsData = await questService.getDailyQuests();
-        // questsData should be an array; wrap it and set as dailyQuests
+        const normalized = questsData.map(normalizeQuest);
         const today = new Date().toISOString().slice(0, 10);
         dispatch({
           type: QUEST_ACTIONS.SET_DAILY_QUESTS,
-          payload: { quests: questsData, date: today, aiMode: false },
+          payload: { quests: normalized, date: today, aiMode: false },
         });
         setHasInitialized(true);
       } catch (err) {
         console.error('Failed to fetch daily quests from API:', err);
         setError(err.message);
-        // Fallback: keep localStorage-initialized state
+        // Fallback: load from localStorage
+        const saved = storageGet(STORAGE_KEYS.QUESTS, {});
+        dispatch({ type: QUEST_ACTIONS.HYDRATE, payload: { ...QUEST_DEFAULTS, ...saved } });
         setHasInitialized(true);
       } finally {
         setIsLoading(false);
@@ -161,11 +184,13 @@ export function QuestProvider({ children }) {
     };
 
     fetchQuests();
-  }, []); // Only run once on mount
+  }, [isAuthenticated]); // Only run when authenticated
 
-  // ── Persist to localStorage on every state change ──
+  // ── Persist to localStorage on every state change (after loading) ──
   useEffect(() => {
-    storageSet(STORAGE_KEYS.QUESTS, state);
+    if (!state.isLoading) {
+      storageSet(STORAGE_KEYS.QUESTS, state);
+    }
   }, [state]);
 
   // ── Low-level dispatch actions ────────────────────────────
@@ -181,12 +206,13 @@ export function QuestProvider({ children }) {
    * @param {boolean}  aiMode
    */
   const setDailyQuests = useCallback((quests, date, aiMode = false) => {
+    const normalized = quests.map(normalizeQuest);
     dispatch({
       type: QUEST_ACTIONS.SET_DAILY_QUESTS,
-      payload: { quests, date, aiMode },
+      payload: { quests: normalized, date, aiMode },
     });
     // Record each quest title in history to prevent repetition
-    quests.forEach((q) =>
+    normalized.forEach((q) =>
       dispatch({
         type: QUEST_ACTIONS.APPEND_HISTORY,
         payload: { title: q.title, cat: q.cat, date },
@@ -199,12 +225,13 @@ export function QuestProvider({ children }) {
    * @param {object} quest
    */
   const setSpecialQuest = useCallback((quest) => {
-    dispatch({ type: QUEST_ACTIONS.SET_SPECIAL, payload: quest });
+    const normalized = normalizeQuest(quest);
+    dispatch({ type: QUEST_ACTIONS.SET_SPECIAL, payload: normalized });
     dispatch({
       type: QUEST_ACTIONS.APPEND_HISTORY,
       payload: {
-        title: quest.title,
-        cat:   quest.cat,
+        title: normalized.title,
+        cat:   normalized.cat,
         date:  new Date().toISOString().slice(0, 10),
       },
     });

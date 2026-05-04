@@ -31,8 +31,16 @@ export default function QuestCard({ quest, isSpecial = false, onComplete }) {
   );
 
   const {
-    id, cat, title, diff, xp,
-    desc, completed, type, aiGenerated, steps = [],
+    id,
+    cat = quest.category,
+    title,
+    diff = quest.difficulty,
+    xp = quest.xp_reward ?? 0,
+    desc = quest.description ?? quest.desc,
+    completed,
+    type,
+    aiGenerated = quest.is_ai_generated,
+    steps = quest.steps || [],
   } = quest;
 
   const catMeta    = getCatMeta(cat);

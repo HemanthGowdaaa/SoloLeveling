@@ -32,6 +32,7 @@ import React, {
 } from 'react';
 import { STORAGE_KEYS, storageGet, storageSet, storageWipeAll } from '../utils/storage';
 import profileService from '../api/profileService';
+import { useAuth } from './AuthContext';
 
 // ── Ranks lookup ───────────────────────────────────────────
 export const RANKS = [
@@ -71,6 +72,7 @@ export const PROFILE_DEFAULTS = {
 
   achievements: [],  // array of achievement id strings
   aiApiKey:     '',
+  isLoading:    true,  // Add loading flag
 };
 
 // ── Action types ───────────────────────────────────────────
@@ -92,7 +94,7 @@ function profileReducer(state, action) {
   switch (action.type) {
 
     case PROFILE_ACTIONS.HYDRATE:
-      return { ...PROFILE_DEFAULTS, ...action.payload };
+      return { ...PROFILE_DEFAULTS, ...action.payload, isLoading: false };
 
     case PROFILE_ACTIONS.SET_NAME:
       return { ...state, playerName: action.payload };
@@ -191,15 +193,12 @@ function deriveSkillPoints(skills) {
 const ProfileContext = createContext(null);
 
 // ── Provider ───────────────────────────────────────────────
-export function ProfileProvider({ children, onLevelUp }) {
-  // ── Initialise from localStorage (or defaults) ──
+export function ProfileProvider({ children }) {
+  // ── Initialise with loading state ──
   const [state, dispatch] = useReducer(
     profileReducer,
     PROFILE_DEFAULTS,
-    () => {
-      const saved = storageGet(STORAGE_KEYS.PROFILE, {});
-      return { ...PROFILE_DEFAULTS, ...saved };
-    }
+    () => PROFILE_DEFAULTS
   );
 
   // ── Loading & error state for API calls ──
@@ -208,7 +207,10 @@ export function ProfileProvider({ children, onLevelUp }) {
   const [hasInitialized, setHasInitialized] = React.useState(false);
 
   // ── Fetch profile from API on mount ──
+  const { isAuthenticated } = useAuth();
   useEffect(() => {
+    if (!isAuthenticated) return;
+
     const fetchProfile = async () => {
       try {
         setIsLoading(true);
@@ -219,7 +221,9 @@ export function ProfileProvider({ children, onLevelUp }) {
       } catch (err) {
         console.error('Failed to fetch profile from API:', err);
         setError(err.message);
-        // Fallback: keep localStorage-initialized state
+        // Fallback: load from localStorage
+        const saved = storageGet(STORAGE_KEYS.PROFILE, {});
+        dispatch({ type: PROFILE_ACTIONS.HYDRATE, payload: { ...PROFILE_DEFAULTS, ...saved } });
         setHasInitialized(true);
       } finally {
         setIsLoading(false);
@@ -227,21 +231,18 @@ export function ProfileProvider({ children, onLevelUp }) {
     };
 
     fetchProfile();
-  }, []); // Only run once on mount
+  }, [isAuthenticated]); // Only run when authenticated
 
-  // ── Persist to localStorage on every state change ──
+  // ── Persist to localStorage on every state change (after loading) ──
   useEffect(() => {
-    // Strip internal-only flags before persisting
-    const { _leveled, _newLevel, ...toSave } = state;
-    storageSet(STORAGE_KEYS.PROFILE, toSave);
+    if (!state.isLoading) {
+      // Strip internal-only flags before persisting
+      const { _leveled, _newLevel, isLoading, ...toSave } = state;
+      storageSet(STORAGE_KEYS.PROFILE, toSave);
+    }
   }, [state]);
 
-  // ── Fire the level-up callback when it happens ──
-  useEffect(() => {
-    if (state._leveled && onLevelUp) {
-      onLevelUp(state._newLevel);
-    }
-  }, [state._leveled, state._newLevel, onLevelUp]);
+
 
   // ── Action creators ───────────────────────────────────────
 

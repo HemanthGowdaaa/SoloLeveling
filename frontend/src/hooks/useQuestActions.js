@@ -32,16 +32,14 @@ import {
   generateSurprise as genSurprise,
   generateSecret   as genSecret,
   generateBoss     as genBoss,
-  addToHistory,
   todayKey,
 } from '../utils/questEngine';
 
 /**
  * @param {object}   opts
  * @param {function} opts.onToast   — (message: string) => void
- * @param {function} opts.onLevelUp — (level: number) => void
  */
-export function useQuestActions({ onToast, onLevelUp } = {}) {
+export function useQuestActions({ onToast } = {}) {
   const profile  = useProfile();
   const quests   = useQuests();
   const { checkAchievements } = useAchievements({ onToast });

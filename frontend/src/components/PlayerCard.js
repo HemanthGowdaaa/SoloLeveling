@@ -8,8 +8,8 @@ export default function PlayerCard() {
   const quests = useQuests();
   const { playerName, level, xp, totalXp, achievements, streak, skills, xpPercent } = profile;
   const { questsDone } = quests;
-  const rank   = RANKS[Math.min(level - 1, RANKS.length - 1)];
-  const today  = new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  const rank = RANKS[Math.min(level - 1, RANKS.length - 1)];
+  const today = new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   const skillPts = Object.values(skills || {}).reduce((a, b) => a + b, 0);
 
   return (
