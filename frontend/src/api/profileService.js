@@ -29,6 +29,36 @@ const profileService = {
       throw error;
     }
   },
+
+  async searchInterests(query) {
+    try {
+      const response = await api.get('/interests/search/', { params: { q: query } });
+      return response.data;
+    } catch (error) {
+      console.error('Failed to search interests:', error);
+      throw error;
+    }
+  },
+
+  async addInterest(interestName) {
+    try {
+      const response = await api.post('/interests/add/', { name: interestName });
+      return response.data;
+    } catch (error) {
+      console.error('Failed to add interest:', error);
+      throw error;
+    }
+  },
+
+  async removeInterest(interestId) {
+    try {
+      const response = await api.post('/interests/remove/', { interest_id: interestId });
+      return response.data;
+    } catch (error) {
+      console.error('Failed to remove interest:', error);
+      throw error;
+    }
+  },
 };
 
 export default profileService;

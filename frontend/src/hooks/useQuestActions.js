@@ -117,32 +117,27 @@ export function useQuestActions({ onToast, onLevelUp } = {}) {
     if (quests.lastQuestDate === today && quests.dailyQuests.length) return;
 
     quests.setGenerating(true);
-    const history = quests.questHistory;
     let   generated;
     let   aiMode = false;
 
-    // Try AI if a key is stored
-    if (profile.aiApiKey) {
-      try {
-        const result = await fetchAIQuests(profile.aiApiKey, history);
-        if (result?.parsed?.length) {
-          generated = result.parsed
-            .slice(0, 2)
-            .map((aq, i) => buildAIQuest(aq, result.cats[i], i));
-          aiMode = true;
-        }
-      } catch (e) {
-        // fall through to pool
+    try {
+      const quest = await questService.getTodayQuest();
+      if (quest) {
+        generated = [quest];
+        aiMode = true;
       }
+    } catch (e) {
+      console.error('AI quest generation failed, falling back to local pool:', e);
     }
 
     if (!generated?.length) {
-      const poolResult = generatePoolQuests(history);
+      const poolResult = generatePoolQuests(quests.questHistory);
       generated = poolResult.quests;
     }
 
     quests.setDailyQuests(generated, today, aiMode);
-  }, [quests, profile.aiApiKey]);
+    quests.setGenerating(false);
+  }, [quests]);
 
   // ── Special quest generators ─────────────────────────────
   const generateSurprise = useCallback(() => {

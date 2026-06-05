@@ -1,51 +1,72 @@
 /**
- * Profile.js  (refactored)
+ * Profile.js (Redesigned with Solo Leveling Theme)
  * ─────────────────────────────────────────────────────────
- * What changed from the original:
- *
- *  BEFORE  │  Called State.set() and localStorage directly.
- *           │  Mixed storage writes with form handling.
- *
- *  AFTER   │  Reads from useProfile() / useQuests() contexts.
- *           │  Writes via context action creators only.
- *           │  Reads/writes auth password via useAuth().
- *           │  No direct localStorage access anywhere.
- *           │  CSS / className completely untouched.
+ * Design Decisions:
+ *  1. RPG layout: Left is Hunter ID card; Right is Skills, Interests, Achievements
+ *  2. Neon Blue / Cyan glow themes matching Shadow Monarch aura.
+ *  3. Interactive Autocomplete search for User Interests.
+ *  4. No database IDs or aiApiKey displayed.
  * ─────────────────────────────────────────────────────────
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useProfile } from '../context/ProfileContext';
 import { useQuests }  from '../context/QuestContext';
 import { useAuth }    from '../context/AuthContext';
-import { getCatMeta } from '../data/categories';
+import profileService from '../api/profileService';
+import './Profile.css';
 
-/**
- * @param {function} onToast — (message: string) => void
- */
 export default function Profile({ onToast }) {
   const profile = useProfile();
   const quests  = useQuests();
   const auth    = useAuth();
 
-  // ── Local form state (not persisted until saved) ──────────
-  const [nameInput,  setNameInput]  = useState(profile.playerName);
-  const [aiKeyInput, setAiKeyInput] = useState(profile.aiApiKey || '');
-  const [oldPw,      setOldPw]      = useState('');
-  const [newPw,      setNewPw]      = useState('');
+  // ── Local form state ──────────────────────────
+  const [nameInput, setNameInput] = useState(profile.playerName || '');
+  const [oldPw, setOldPw] = useState('');
+  const [newPw, setNewPw] = useState('');
 
-  // Keep inputs in sync if context changes externally (e.g. reset)
-  useEffect(() => setNameInput(profile.playerName),  [profile.playerName]);
-  useEffect(() => setAiKeyInput(profile.aiApiKey || ''), [profile.aiApiKey]);
+  // ── Autocomplete Interests state ──────────────
+  const [interestInput, setInterestInput] = useState('');
+  const [suggestions, setSuggestions] = useState([]);
+  const dropdownRef = useRef(null);
 
-  // ── Derived display values ────────────────────────────────
-  const skillPts   = profile.skillPoints;
-  const catXpRows  = Object.entries(profile.catXp || {})
-    .filter(([, v]) => v > 0)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 12);
+  useEffect(() => {
+    setNameInput(profile.playerName || '');
+  }, [profile.playerName]);
 
-  // ── Handlers — call context actions, never localStorage ──
+  // Autocomplete fetch logic (debounced)
+  useEffect(() => {
+    if (!interestInput.trim()) {
+      setSuggestions([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const results = await profileService.searchInterests(interestInput);
+        // Exclude interests already added
+        const currentIds = (profile.interests || []).map(i => i.interest?.id);
+        const filtered = results.filter(item => !currentIds.includes(item.id));
+        setSuggestions(filtered);
+      } catch (err) {
+        console.error('Failed to search interests:', err);
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [interestInput, profile.interests]);
+
+  // Click outside listener for autocomplete dropdown
+  useEffect(() => {
+    function handleClickOutside(event) {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setSuggestions([]);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // ── Handlers ──
   const handleSaveName = () => {
     const trimmed = nameInput.trim().toUpperCase();
     if (!trimmed) return;
@@ -53,18 +74,27 @@ export default function Profile({ onToast }) {
     onToast?.('PLAYER NAME UPDATED');
   };
 
-  const handleSaveAiKey = () => {
-    profile.setAiKey(aiKeyInput);
-    onToast?.(aiKeyInput.trim() ? '✦ AI MODE ENABLED' : 'AI MODE DISABLED');
+  const handleAddInterest = async (interestName) => {
+    if (!interestName.trim()) return;
+    await profile.addInterest(interestName.trim());
+    setInterestInput('');
+    setSuggestions([]);
+    onToast?.(`INTEREST ADDED: ${interestName.trim().toUpperCase()}`);
   };
 
-  const handleChangePassword = () => {
-    const result = auth.changePassword(oldPw, newPw);
-    if (result.ok) {
+  const handleRemoveInterest = async (interestId, interestName) => {
+    await profile.removeInterest(interestId);
+    onToast?.(`INTEREST REMOVED: ${interestName.toUpperCase()}`);
+  };
+
+  const handleChangePassword = async () => {
+    const result = await auth.changePassword(oldPw, newPw);
+    if (result && result.ok) {
       onToast?.('ACCESS CODE UPDATED');
-      setOldPw(''); setNewPw('');
+      setOldPw('');
+      setNewPw('');
     } else {
-      onToast?.(result.error);
+      onToast?.(result?.error || 'Password update failed');
     }
   };
 
@@ -76,136 +106,180 @@ export default function Profile({ onToast }) {
     }
   };
 
+  // ── Skills Configuration ──
+  const skillIcons = {
+    mind: { icon: '🧠', label: 'MIND' },
+    body: { icon: '💪', label: 'BODY' },
+    builder: { icon: '🏗️', label: 'BUILDER' },
+    social: { icon: '🤝', label: 'SOCIAL' },
+    spiritual: { icon: '☯️', label: 'SPIRITUAL' },
+  };
+
   return (
-    <section id="sec-profile">
-      <div className="panel">
-        <div className="panel-title">PLAYER PROFILE</div>
-
-        {/* Avatar */}
-        <div
-          className="avatar"
-          style={{ width: 80, height: 80, fontSize: 38, marginBottom: 20, borderRadius: '50%' }}
-        >
-          ⚔️
+    <div className="profile-container">
+      {/* ── CHARACTER CARD (LEFT) ── */}
+      <div className="char-card">
+        <div className="avatar-container">
+          <div className="avatar-glow" />
+          <div className="char-avatar">⚔️</div>
+          <div className="player-level-badge">LV.{profile.level}</div>
         </div>
 
-        {/* Stats grid — all values from context, zero local state */}
-        <div className="profile-grid">
-          {[
-            ['LEVEL',     profile.level],
-            ['TOTAL XP',  profile.totalXp],
-            ['STREAK',    `${profile.streak}d`],
-            ['QUESTS',    quests.questsDone],
-            ['BADGES',    profile.achievements.length],
-            ['SKILL PTS', skillPts],
-          ].map(([lbl, val]) => (
-            <div key={lbl} className="profile-stat">
-              <div className="profile-stat-val">{val}</div>
-              <div className="profile-stat-lbl">{lbl}</div>
-            </div>
-          ))}
-        </div>
+        <div className="char-name">{profile.playerName}</div>
+        <div className="char-rank">{profile.rank || 'NOVICE HUNTER'}</div>
 
-        {/* ── Name ──────────────────────────────────────── */}
-        <label className="pf-label" style={{ marginTop: 16 }}>
-          PLAYER DESIGNATION
-        </label>
-        <input
-          className="pf-input"
-          type="text"
-          maxLength={20}
-          placeholder="ENTER NAME"
-          value={nameInput}
-          onChange={e => setNameInput(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && handleSaveName()}
-        />
-        <button className="pf-save-btn" onClick={handleSaveName}>SAVE NAME</button>
-
-        {/* ── AI Key ────────────────────────────────────── */}
-        <div className="ai-panel" style={{ marginTop: 20 }}>
-          <div className="panel-title" style={{ marginBottom: 10 }}>
-            AI QUEST GENERATION
+        {/* XP Progress Bar */}
+        <div className="xp-container">
+          <div className="xp-header">
+            <span>XP PROGRESS</span>
+            <span>{Math.round(profile.xpPercent || 0)}%</span>
           </div>
-          <p style={{
-            fontFamily: 'var(--font-mono)', fontSize: 10,
-            color: 'var(--c-dim)', lineHeight: 1.6, marginBottom: 10,
-          }}>
-            Enter your Claude API key to enable AI-generated quests. Leave blank
-            to use the built-in quest pool.
-          </p>
-          <div className="ai-key-row">
-            <input
-              className="ai-key-input"
-              type="password"
-              placeholder="sk-ant-api03-..."
-              value={aiKeyInput}
-              onChange={e => setAiKeyInput(e.target.value)}
-            />
-            <button className="ai-save-btn" onClick={handleSaveAiKey}>SAVE KEY</button>
-          </div>
-          <div className="ai-status" style={{ marginTop: 8 }}>
-            <div className={`ai-dot ${profile.aiApiKey ? 'on' : 'off'}`} />
-            <span style={{
-              fontFamily: 'var(--font-mono)', fontSize: 10,
-              color: profile.aiApiKey ? 'var(--c-green)' : 'var(--c-dim)',
-            }}>
-              {profile.aiApiKey
-                ? 'AI MODE ACTIVE — Dynamic quests via Claude API'
-                : 'AI MODE OFFLINE — Using built-in quest pool'}
-            </span>
+          <div className="xp-bar-bg">
+            <div className="xp-bar-fill" style={{ width: `${profile.xpPercent || 0}%` }} />
           </div>
         </div>
 
-        {/* ── Category XP breakdown ─────────────────────── */}
-        <div style={{ marginTop: 20 }}>
-          <div className="panel-title">CATEGORY XP BREAKDOWN</div>
-          <div
-            className="profile-grid"
-            style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(110px,1fr))', marginTop: 0 }}
-          >
-            {catXpRows.length ? catXpRows.map(([cat, xp]) => {
-              const m = getCatMeta(cat);
+        {/* Profile Statistics */}
+        <div style={{ width: '100%' }}>
+          <div className="stat-row">
+            <span className="stat-lbl">ALL-TIME XP</span>
+            <span className="stat-val">{profile.totalXp}</span>
+          </div>
+          <div className="stat-row">
+            <span className="stat-lbl">DAILY STREAK</span>
+            <span className="stat-val">🔥 {profile.streak} Days</span>
+          </div>
+          <div className="stat-row">
+            <span className="stat-lbl">QUESTS DONE</span>
+            <span className="stat-val">{quests.questsDone || 0}</span>
+          </div>
+          <div className="stat-row">
+            <span className="stat-lbl">ACHIEVEMENTS</span>
+            <span className="stat-val">🏅 {profile.achievements?.length || 0}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* ── DETAILS PANEL (RIGHT) ── */}
+      <div className="details-container">
+        {/* 1. Skill Tree Node System */}
+        <div className="detail-panel">
+          <div className="detail-panel-title">SKILLS TREE NODE</div>
+          <div className="skills-tree">
+            {Object.keys(skillIcons).map((key) => {
+              const val = (profile.skills && profile.skills[key]) || 0;
               return (
-                <div key={cat} className="profile-stat">
-                  <div className="profile-stat-val" style={{ fontSize: 13 }}>
-                    {m.icon} {xp}xp
-                  </div>
-                  <div className="profile-stat-lbl">{cat.toUpperCase()}</div>
+                <div key={key} className="skill-node" title={`${skillIcons[key].label} Level`}>
+                  <div className="skill-icon">{skillIcons[key].icon}</div>
+                  <div className="skill-name">{skillIcons[key].label}</div>
+                  <div className="skill-val">LV.{val}</div>
                 </div>
               );
-            }) : (
-              <div style={{
-                color: 'var(--c-dim2)', fontFamily: 'var(--font-mono)',
-                fontSize: 10, gridColumn: '1 / -1',
-              }}>
-                Complete quests to see category XP here
+            })}
+          </div>
+        </div>
+
+        {/* 2. Autocomplete Interests System */}
+        <div className="detail-panel">
+          <div className="detail-panel-title">INTEREST SPECIALIZATIONS</div>
+          
+          {/* Tag badging */}
+          <div className="interest-tags-container">
+            {profile.interests && profile.interests.length > 0 ? (
+              profile.interests.map((item) => (
+                <span key={item.id} className="interest-tag">
+                  {item.interest?.name}
+                  <button
+                    className="interest-tag-remove"
+                    onClick={() => handleRemoveInterest(item.interest?.id, item.interest?.name)}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))
+            ) : (
+              <div style={{ color: 'var(--c-dim)', fontFamily: 'var(--font-mono)', fontSize: '11px' }}>
+                NO SPECIALIZATIONS ASSOCIATED. ADD SOME BELOW.
+              </div>
+            )}
+          </div>
+
+          {/* Autocomplete Input Search */}
+          <div className="autocomplete-wrapper" ref={dropdownRef}>
+            <input
+              className="autocomplete-input"
+              type="text"
+              placeholder="SEARCH OR DESIGNATE NEW INTEREST (e.g. Fitness, Anime)"
+              value={interestInput}
+              onChange={(e) => setInterestInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  handleAddInterest(interestInput);
+                }
+              }}
+            />
+            {suggestions.length > 0 && (
+              <div className="suggestions-dropdown">
+                {suggestions.map((item) => (
+                  <div
+                    key={item.id}
+                    className="suggestion-item"
+                    onClick={() => handleAddInterest(item.name)}
+                  >
+                    <span>{item.name}</span>
+                    <span style={{ fontSize: '10px', color: 'var(--c-cyan)' }}>+{item.popularity_score} popular</span>
+                  </div>
+                ))}
               </div>
             )}
           </div>
         </div>
 
-        {/* ── Password change ───────────────────────────── */}
-        <div className="pw-section">
-          <label className="pf-label">CHANGE ACCESS CODE</label>
-          <input
-            className="pf-input"
-            type="password"
-            placeholder="CURRENT CODE"
-            value={oldPw}
-            onChange={e => setOldPw(e.target.value)}
-          />
-          <input
-            className="pf-input"
-            type="password"
-            placeholder="NEW CODE (min 4 chars)"
-            value={newPw}
-            onChange={e => setNewPw(e.target.value)}
-          />
-          <button className="pf-save-btn"   onClick={handleChangePassword}>UPDATE CODE</button>
-          <button className="pf-danger-btn" onClick={handleReset}>RESET ALL DATA</button>
-        </div>
+        {/* 3. Settings Form */}
+        <div className="detail-panel">
+          <div className="detail-panel-title">SYSTEM PROTOCOL SETTINGS</div>
+          
+          <div className="profile-input-group">
+            <label>PLAYER DESIGNATION</label>
+            <input
+              className="profile-input-field"
+              type="text"
+              maxLength={20}
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+            />
+            <button className="pf-btn" onClick={handleSaveName}>UPDATE DESIGNATION</button>
+          </div>
 
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '16px' }}>
+            <div className="profile-input-group">
+              <label>CURRENT KEYCODE</label>
+              <input
+                className="profile-input-field"
+                type="password"
+                placeholder="••••••••"
+                value={oldPw}
+                onChange={(e) => setOldPw(e.target.value)}
+              />
+            </div>
+            <div className="profile-input-group">
+              <label>NEW ACCESS KEYCODE</label>
+              <input
+                className="profile-input-field"
+                type="password"
+                placeholder="••••••••"
+                value={newPw}
+                onChange={(e) => setNewPw(e.target.value)}
+              />
+            </div>
+          </div>
+          <button className="pf-btn" onClick={handleChangePassword}>CONFIRM SECURITY KEYCODE</button>
+
+          <div className="pf-danger-row">
+            <button className="pf-btn pf-btn-danger" onClick={handleReset}>WIPE PLAYER RECORD</button>
+          </div>
+        </div>
       </div>
-    </section>
+    </div>
   );
 }

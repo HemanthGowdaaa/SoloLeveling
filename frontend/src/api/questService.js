@@ -15,6 +15,16 @@ const questService = {
     }
   },
 
+  async getTodayQuest() {
+    try {
+      const response = await api.get('/quests/today/');
+      return response.data;
+    } catch (error) {
+      console.error('Failed to fetch today quest:', error);
+      throw error;
+    }
+  },
+
   /**
    * Complete a quest on the backend
    * POST /api/quests/complete/

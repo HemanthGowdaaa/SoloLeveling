@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
+import { useAuth } from '../context/AuthContext';
 
 export default function Header({ onVoiceToggle, isListening }) {
   const [time, setTime] = useState('');
+  const { logout } = useAuth();
 
   useEffect(() => {
     const tick = () => setTime(new Date().toLocaleTimeString('en-US', { hour12: false }));
@@ -9,6 +11,13 @@ export default function Header({ onVoiceToggle, isListening }) {
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, []);
+
+  const handleLogout = () => {
+    if (window.confirm('Are you sure you want to logout?')) {
+      logout();
+      window.location.href = '/login';
+    }
+  };
 
   return (
     <header className="header">
@@ -27,6 +36,24 @@ export default function Header({ onVoiceToggle, isListening }) {
             <div className="voice-wave" />
             <div className="voice-wave" />
           </div>
+        </button>
+        <button
+          className="logout-btn"
+          onClick={handleLogout}
+          title="Logout"
+          style={{
+            background: 'none',
+            border: 'none',
+            color: '#888',
+            cursor: 'pointer',
+            fontSize: '18px',
+            padding: '0 10px',
+            transition: 'color 0.3s',
+          }}
+          onMouseEnter={(e) => (e.target.style.color = '#aaa')}
+          onMouseLeave={(e) => (e.target.style.color = '#888')}
+        >
+          🚪
         </button>
       </div>
     </header>

@@ -25,6 +25,7 @@ import React, {
 } from 'react';
 import { STORAGE_KEYS, storageGet, storageSet } from '../utils/storage';
 import questService from '../api/questService';
+import { useAuth } from './AuthContext';
 
 // ── Default state ──────────────────────────────────────────
 const QUEST_DEFAULTS = {
@@ -131,19 +132,27 @@ export function QuestProvider({ children }) {
     }
   );
 
+  const { isAuthenticated } = useAuth();
+
   // ── Loading & error state for API calls ──
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState(null);
   const [hasInitialized, setHasInitialized] = React.useState(false);
 
-  // ── Fetch daily quests from API on mount ──
+  // ── Fetch daily quests from API or handle authentication changes ──
   useEffect(() => {
+    if (!isAuthenticated) {
+      dispatch({ type: QUEST_ACTIONS.RESET });
+      setIsLoading(false);
+      setHasInitialized(false);
+      return;
+    }
+
     const fetchQuests = async () => {
       try {
         setIsLoading(true);
         setError(null);
         const questsData = await questService.getDailyQuests();
-        // questsData should be an array; wrap it and set as dailyQuests
         const today = new Date().toISOString().slice(0, 10);
         dispatch({
           type: QUEST_ACTIONS.SET_DAILY_QUESTS,
@@ -161,7 +170,7 @@ export function QuestProvider({ children }) {
     };
 
     fetchQuests();
-  }, []); // Only run once on mount
+  }, [isAuthenticated]);
 
   // ── Persist to localStorage on every state change ──
   useEffect(() => {
