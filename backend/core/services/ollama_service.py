@@ -5,7 +5,7 @@ logger = logging.getLogger(__name__)
 
 class OllamaService:
     OLLAMA_URL = "http://localhost:11434"
-    PREFERRED_MODEL = "llama31-local:latest"
+    PREFERRED_MODEL = "qwen3:8b"
 
     @classmethod
     def get_available_model(cls) -> str:
