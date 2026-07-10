@@ -22,6 +22,7 @@ import { useCallback } from 'react';
 import { useProfile }  from '../context/ProfileContext';
 import { useQuests }   from '../context/QuestContext';
 import { useAchievements } from './useAchievements';
+import questService from '../api/questService';
 
 // Quest-engine pure functions (no React, no state)
 import {
@@ -76,6 +77,11 @@ export function useQuestActions({ onToast, onLevelUp } = {}) {
     profile.applyQuestReward(quest);
     onToast?.(`+${quest.xp} XP`);
 
+    // Send completion to backend (fire and forget with error logging)
+    questService.completeQuest(questId).catch((err) => {
+      console.error('Failed to sync quest completion to backend:', err);
+    });
+
     // Check streak AFTER profile update — use the NEXT streak value
     const today     = todayKey();
     const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
@@ -94,6 +100,14 @@ export function useQuestActions({ onToast, onLevelUp } = {}) {
 
     profile.applyQuestReward(quest);
     onToast?.(`+${quest.xp} XP`);
+
+    // Send completion to backend (fire and forget with error logging)
+    if (quest.id) {
+      questService.completeQuest(quest.id).catch((err) => {
+        console.error('Failed to sync special quest completion to backend:', err);
+      });
+    }
+
     checkAchievements();
   }, [quests, profile, onToast, checkAchievements]);
 
@@ -103,32 +117,27 @@ export function useQuestActions({ onToast, onLevelUp } = {}) {
     if (quests.lastQuestDate === today && quests.dailyQuests.length) return;
 
     quests.setGenerating(true);
-    const history = quests.questHistory;
     let   generated;
     let   aiMode = false;
 
-    // Try AI if a key is stored
-    if (profile.aiApiKey) {
-      try {
-        const result = await fetchAIQuests(profile.aiApiKey, history);
-        if (result?.parsed?.length) {
-          generated = result.parsed
-            .slice(0, 2)
-            .map((aq, i) => buildAIQuest(aq, result.cats[i], i));
-          aiMode = true;
-        }
-      } catch (e) {
-        // fall through to pool
+    try {
+      const quest = await questService.getTodayQuest();
+      if (quest) {
+        generated = [quest];
+        aiMode = true;
       }
+    } catch (e) {
+      console.error('AI quest generation failed, falling back to local pool:', e);
     }
 
     if (!generated?.length) {
-      const poolResult = generatePoolQuests(history);
+      const poolResult = generatePoolQuests(quests.questHistory);
       generated = poolResult.quests;
     }
 
     quests.setDailyQuests(generated, today, aiMode);
-  }, [quests, profile.aiApiKey]);
+    quests.setGenerating(false);
+  }, [quests]);
 
   // ── Special quest generators ─────────────────────────────
   const generateSurprise = useCallback(() => {

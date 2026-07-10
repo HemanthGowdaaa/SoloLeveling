@@ -3,22 +3,7 @@
  * ─────────────────────────────────────────────────────────
  * Owns all player-identity data that persists across sessions:
  *   name · level · xp · totalXp · streak · skills · catXp ·
- *   achievements · aiApiKey
- *
- * Design decisions:
- *  1. useReducer keeps every mutation explicit and traceable.
- *  2. A single useEffect watches state and writes to localStorage
- *     (one-way sync: state → storage). This is the ONLY place
- *     that writes to STORAGE_KEYS.PROFILE.
- *  3. Every action creator is a stable useCallback so consumers
- *     never trigger unnecessary re-renders.
- *  4. Derived values (rank, xpPercent, skillPoints) are
- *     computed with useMemo and exposed directly — components
- *     never re-compute these themselves.
- *
- * TODO (backend): Replace storageGet init with an API fetch
- *  and replace the localStorage sync effect with an API write
- *  (debounced). Action signatures stay the same.
+ *   achievements · interests
  * ─────────────────────────────────────────────────────────
  */
 
@@ -31,6 +16,8 @@ import React, {
   useMemo,
 } from 'react';
 import { STORAGE_KEYS, storageGet, storageSet, storageWipeAll } from '../utils/storage';
+import profileService from '../api/profileService';
+import { useAuth } from './AuthContext';
 
 // ── Ranks lookup ───────────────────────────────────────────
 export const RANKS = [
@@ -69,7 +56,7 @@ export const PROFILE_DEFAULTS = {
   },
 
   achievements: [],  // array of achievement id strings
-  aiApiKey:     '',
+  interests: [],     // user interests from database schema
 };
 
 // ── Action types ───────────────────────────────────────────
@@ -80,7 +67,8 @@ export const PROFILE_ACTIONS = {
   UPDATE_CAT_XP:     'UPDATE_CAT_XP',
   UPDATE_STREAK:     'UPDATE_STREAK',
   UNLOCK_ACHIEVEMENT:'UNLOCK_ACHIEVEMENT',
-  SET_AI_KEY:        'SET_AI_KEY',
+  ADD_INTEREST:      'ADD_INTEREST',
+  REMOVE_INTEREST:   'REMOVE_INTEREST',
   RESET:             'RESET',
   // Hydrate from storage / future API response
   HYDRATE:           'HYDRATE',
@@ -121,7 +109,6 @@ function profileReducer(state, action) {
     }
 
     case PROFILE_ACTIONS.UPDATE_SKILLS: {
-      // payload: { skillKey: string }
       const key = action.payload;
       return {
         ...state,
@@ -133,7 +120,6 @@ function profileReducer(state, action) {
     }
 
     case PROFILE_ACTIONS.UPDATE_CAT_XP: {
-      // payload: { cat: string, amount: number }
       const { cat, amount } = action.payload;
       return {
         ...state,
@@ -145,7 +131,6 @@ function profileReducer(state, action) {
     }
 
     case PROFILE_ACTIONS.UPDATE_STREAK: {
-      // payload: { today: string, yesterday: string }
       const { today, yesterday } = action.payload;
       if (state.lastCompleted === today) return state; // already updated today
 
@@ -162,8 +147,17 @@ function profileReducer(state, action) {
       return { ...state, achievements: [...state.achievements, id] };
     }
 
-    case PROFILE_ACTIONS.SET_AI_KEY:
-      return { ...state, aiApiKey: action.payload };
+    case PROFILE_ACTIONS.ADD_INTEREST: {
+      if (state.interests.some(item => item.id === action.payload.id)) return state;
+      return { ...state, interests: [...state.interests, action.payload] };
+    }
+
+    case PROFILE_ACTIONS.REMOVE_INTEREST: {
+      return {
+        ...state,
+        interests: state.interests.filter(item => item.interest.id !== action.payload)
+      };
+    }
 
     case PROFILE_ACTIONS.RESET:
       return { ...PROFILE_DEFAULTS };
@@ -173,11 +167,12 @@ function profileReducer(state, action) {
   }
 }
 
-// ── Derived helpers (pure, used in useMemo) ─────────────────
+// ── Derived helpers ─────────────────
 function deriveRank(level) {
   return RANKS[Math.min(level - 1, RANKS.length - 1)];
 }
 
+// Derive XP percent
 function deriveXpPercent(xp) {
   return Math.min((xp / XP_PER_LEVEL) * 100, 100);
 }
@@ -186,12 +181,9 @@ function deriveSkillPoints(skills) {
   return Object.values(skills).reduce((a, b) => a + b, 0);
 }
 
-// ── Context ────────────────────────────────────────────────
 const ProfileContext = createContext(null);
 
-// ── Provider ───────────────────────────────────────────────
 export function ProfileProvider({ children, onLevelUp }) {
-  // ── Initialise from localStorage (or defaults) ──
   const [state, dispatch] = useReducer(
     profileReducer,
     PROFILE_DEFAULTS,
@@ -201,33 +193,70 @@ export function ProfileProvider({ children, onLevelUp }) {
     }
   );
 
-  // ── Persist to localStorage on every state change ──
+  const { isAuthenticated } = useAuth();
+
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [error, setError] = React.useState(null);
+  const [hasInitialized, setHasInitialized] = React.useState(false);
+
   useEffect(() => {
-    // Strip internal-only flags before persisting
+    if (!isAuthenticated) {
+      dispatch({ type: PROFILE_ACTIONS.RESET });
+      setIsLoading(false);
+      setHasInitialized(false);
+      return;
+    }
+
+    const fetchProfile = async () => {
+      try {
+        setIsLoading(true);
+        setError(null);
+        const profileData = await profileService.getProfile();
+        dispatch({ type: PROFILE_ACTIONS.HYDRATE, payload: profileData });
+        setHasInitialized(true);
+      } catch (err) {
+        console.error('Failed to fetch profile from API:', err);
+        setError(err.message);
+        setHasInitialized(true);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    fetchProfile();
+  }, [isAuthenticated]);
+
+  useEffect(() => {
     const { _leveled, _newLevel, ...toSave } = state;
     storageSet(STORAGE_KEYS.PROFILE, toSave);
   }, [state]);
 
-  // ── Fire the level-up callback when it happens ──
+  useEffect(() => {
+    if (!isAuthenticated || !hasInitialized) return;
+
+    const syncProfile = async () => {
+      try {
+        const { _leveled, _newLevel, ...toSave } = state;
+        await profileService.updateProfile(toSave);
+      } catch (err) {
+        console.error('Failed to sync profile to database:', err);
+      }
+    };
+
+    const timer = setTimeout(syncProfile, 1000);
+    return () => clearTimeout(timer);
+  }, [state, isAuthenticated, hasInitialized]);
+
   useEffect(() => {
     if (state._leveled && onLevelUp) {
       onLevelUp(state._newLevel);
     }
   }, [state._leveled, state._newLevel, onLevelUp]);
 
-  // ── Action creators ───────────────────────────────────────
-
   const setName = useCallback((name) => {
     dispatch({ type: PROFILE_ACTIONS.SET_NAME, payload: name.trim().toUpperCase() });
   }, []);
 
-  /**
-   * Grant XP and automatically level up.
-   * Also updates streak, skill points, and category XP for the
-   * completed quest in one coordinated batch.
-   *
-   * @param {object} quest  The completed quest object
-   */
   const applyQuestReward = useCallback((quest) => {
     const today     = new Date().toISOString().slice(0, 10);
     const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
@@ -242,9 +271,6 @@ export function ProfileProvider({ children, onLevelUp }) {
     }
   }, []);
 
-  /**
-   * Add a bonus XP grant (streak bonus, etc.) without a quest object.
-   */
   const addBonusXP = useCallback((amount) => {
     dispatch({ type: PROFILE_ACTIONS.ADD_XP, payload: amount });
   }, []);
@@ -253,8 +279,22 @@ export function ProfileProvider({ children, onLevelUp }) {
     dispatch({ type: PROFILE_ACTIONS.UNLOCK_ACHIEVEMENT, payload: id });
   }, []);
 
-  const setAiKey = useCallback((key) => {
-    dispatch({ type: PROFILE_ACTIONS.SET_AI_KEY, payload: key.trim() });
+  const addInterest = useCallback(async (interestName) => {
+    try {
+      const data = await profileService.addInterest(interestName);
+      dispatch({ type: PROFILE_ACTIONS.ADD_INTEREST, payload: data });
+    } catch (err) {
+      console.error('Failed to add interest:', err);
+    }
+  }, []);
+
+  const removeInterest = useCallback(async (interestId) => {
+    try {
+      await profileService.removeInterest(interestId);
+      dispatch({ type: PROFILE_ACTIONS.REMOVE_INTEREST, payload: interestId });
+    } catch (err) {
+      console.error('Failed to remove interest:', err);
+    }
   }, []);
 
   const resetProfile = useCallback(() => {
@@ -262,7 +302,6 @@ export function ProfileProvider({ children, onLevelUp }) {
     dispatch({ type: PROFILE_ACTIONS.RESET });
   }, []);
 
-  // ── Derived values (never recalculate in components) ──────
   const derived = useMemo(() => ({
     rank:        deriveRank(state.level),
     xpPercent:   deriveXpPercent(state.xp),
@@ -272,9 +311,7 @@ export function ProfileProvider({ children, onLevelUp }) {
                  }),
   }), [state.level, state.xp, state.skills]);
 
-  // ── Memoised context value ────────────────────────────────
   const value = useMemo(() => ({
-    // Raw state
     playerName:    state.playerName,
     level:         state.level,
     xp:            state.xp,
@@ -284,17 +321,19 @@ export function ProfileProvider({ children, onLevelUp }) {
     skills:        state.skills,
     catXp:         state.catXp,
     achievements:  state.achievements,
-    aiApiKey:      state.aiApiKey,
-    // Derived
+    interests:     state.interests,
     ...derived,
-    // Actions
+    isLoading,
+    error,
+    hasInitialized,
     setName,
     applyQuestReward,
     addBonusXP,
     unlockAchievement,
-    setAiKey,
+    addInterest,
+    removeInterest,
     resetProfile,
-  }), [state, derived, setName, applyQuestReward, addBonusXP, unlockAchievement, setAiKey, resetProfile]);
+  }), [state, derived, isLoading, error, hasInitialized, setName, applyQuestReward, addBonusXP, unlockAchievement, addInterest, removeInterest, resetProfile]);
 
   return (
     <ProfileContext.Provider value={value}>
@@ -303,7 +342,6 @@ export function ProfileProvider({ children, onLevelUp }) {
   );
 }
 
-// ── Consumer hook ──────────────────────────────────────────
 export function useProfile() {
   const ctx = useContext(ProfileContext);
   if (!ctx) throw new Error('useProfile must be used inside <ProfileProvider>');

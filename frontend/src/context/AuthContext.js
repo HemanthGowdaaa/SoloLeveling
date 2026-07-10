@@ -1,12 +1,10 @@
 /**
  * AuthContext.js
- * ─────────────────────────────────────────────────────────
- * Manages authentication state.
+ * ──────────────────────────────────────────────────────
+ * Manages JWT authentication state.
  *
- * Currently: password is stored in localStorage only (no server).
- * Future:    swap login() / logout() bodies for real API calls.
- *            The context shape and exports stay the same.
- * ─────────────────────────────────────────────────────────
+ * Handles: login, logout, Google login, token refresh
+ * ─────────────────────────────────────────────────────
  */
 
 import React, {
@@ -16,31 +14,42 @@ import React, {
   useCallback,
   useMemo,
 } from 'react';
-import { STORAGE_KEYS, storageGet, storageSet, storageClear } from '../utils/storage';
-
-// ── Constants ──────────────────────────────────────────────
-const DEFAULT_PASSWORD = '1234';
-const PW_KEY = 'sls_pw'; // kept separate — never serialised into auth state
+import api from '../api/axios';
 
 // ── Default state ──────────────────────────────────────────
 const DEFAULT_STATE = {
   isAuthenticated: false,
+  user: null,
+  tokens: null,
   loginError: '',
   loginAttempts: 0,
+  isLoading: false,
 };
 
-// ── Reducer ────────────────────────────────────────────────
+// ── Reducer ────────────────────────────────────────────
 const AUTH_ACTIONS = {
   LOGIN_SUCCESS:  'LOGIN_SUCCESS',
   LOGIN_FAILURE:  'LOGIN_FAILURE',
   LOGOUT:         'LOGOUT',
   CLEAR_ERROR:    'CLEAR_ERROR',
+  SET_LOADING:    'SET_LOADING',
 };
 
 function authReducer(state, action) {
   switch (action.type) {
+    case AUTH_ACTIONS.SET_LOADING:
+      return { ...state, isLoading: action.payload };
+
     case AUTH_ACTIONS.LOGIN_SUCCESS:
-      return { ...state, isAuthenticated: true, loginError: '', loginAttempts: 0 };
+      return {
+        ...state,
+        isAuthenticated: true,
+        user: action.payload.user,
+        tokens: action.payload.tokens,
+        loginError: '',
+        loginAttempts: 0,
+        isLoading: false,
+      };
 
     case AUTH_ACTIONS.LOGIN_FAILURE: {
       const attempts = state.loginAttempts + 1;
@@ -48,9 +57,12 @@ function authReducer(state, action) {
         ...state,
         isAuthenticated: false,
         loginAttempts: attempts,
-        loginError: attempts >= 3
-          ? `ACCESS DENIED [${attempts} ATTEMPTS]`
-          : 'INVALID CODE — TRY AGAIN',
+        loginError: action.payload || (
+          attempts >= 3
+            ? `LOGIN FAILED [${attempts} ATTEMPTS]`
+            : 'INVALID CREDENTIALS'
+        ),
+        isLoading: false,
       };
     }
 
@@ -65,58 +77,87 @@ function authReducer(state, action) {
   }
 }
 
-// ── Context ────────────────────────────────────────────────
+// ── Context ────────────────────────────────────────────
 const AuthContext = createContext(null);
 
-// ── Provider ───────────────────────────────────────────────
+// ── Provider ───────────────────────────────────────────
 export function AuthProvider({ children }) {
   const [state, dispatch] = useReducer(authReducer, DEFAULT_STATE);
 
-  // ── Helpers ──
-  const getStoredPassword = useCallback(() => {
-    return localStorage.getItem(PW_KEY) || DEFAULT_PASSWORD;
+  // ── Actions ──────────────────────────────────────────
+
+  const login = useCallback(async (usernameOrEmail, password) => {
+    try {
+      dispatch({ type: AUTH_ACTIONS.SET_LOADING, payload: true });
+
+      const response = await api.post('/login/', {
+        username: usernameOrEmail,
+        password: password,
+      });
+
+      const { access, refresh, user } = response.data.data;
+
+      // Store tokens and user info in localStorage
+      localStorage.setItem('access_token', access);
+      localStorage.setItem('refresh_token', refresh);
+      localStorage.setItem('user_email', user.email);
+      localStorage.setItem('username', user.username);
+
+      dispatch({
+        type: AUTH_ACTIONS.LOGIN_SUCCESS,
+        payload: {
+          user: user,
+          tokens: { access, refresh },
+        },
+      });
+
+      return true;
+    } catch (error) {
+      const errMsg = error.response?.data?.errors?.non_field_errors?.[0]
+        || error.response?.data?.message
+        || '';
+      dispatch({ type: AUTH_ACTIONS.LOGIN_FAILURE, payload: errMsg || undefined });
+      return false;
+    }
   }, []);
 
-  // ── Actions ──────────────────────────────────────────────
+  const googleLogin = useCallback(async (googleToken) => {
+    try {
+      dispatch({ type: AUTH_ACTIONS.SET_LOADING, payload: true });
 
-  /**
-   * Validate a password attempt.
-   * Returns true on success so the caller can proceed.
-   *
-   * TODO (backend): replace localStorage check with
-   *   const res = await api.post('/auth/login', { password })
-   */
-  const login = useCallback((password) => {
-    if (password === getStoredPassword()) {
-      dispatch({ type: AUTH_ACTIONS.LOGIN_SUCCESS });
+      const response = await api.post('/auth/google/', {
+        token: googleToken,
+      });
+
+      const { access, refresh, user } = response.data.data;
+
+      // Store tokens and user info in localStorage
+      localStorage.setItem('access_token', access);
+      localStorage.setItem('refresh_token', refresh);
+      localStorage.setItem('user_email', user.email);
+      localStorage.setItem('username', user.username);
+
+      dispatch({
+        type: AUTH_ACTIONS.LOGIN_SUCCESS,
+        payload: {
+          user: user,
+          tokens: { access, refresh },
+        },
+      });
+
       return true;
+    } catch (error) {
+      const errMsg = error.response?.data?.message || 'Google login failed';
+      dispatch({ type: AUTH_ACTIONS.LOGIN_FAILURE, payload: errMsg });
+      return false;
     }
-    dispatch({ type: AUTH_ACTIONS.LOGIN_FAILURE });
-    return false;
-  }, [getStoredPassword]);
+  }, []);
 
-  /**
-   * Change the local password.
-   * Returns { ok: bool, error: string }
-   *
-   * TODO (backend): replace with
-   *   const res = await api.post('/auth/change-password', { oldPassword, newPassword })
-   */
-  const changePassword = useCallback((oldPassword, newPassword) => {
-    if (oldPassword !== getStoredPassword()) {
-      return { ok: false, error: 'CURRENT CODE IS INCORRECT' };
-    }
-    if (!newPassword || newPassword.length < 4) {
-      return { ok: false, error: 'NEW CODE MUST BE AT LEAST 4 CHARACTERS' };
-    }
-    localStorage.setItem(PW_KEY, newPassword);
-    return { ok: true, error: '' };
-  }, [getStoredPassword]);
-
-  /**
-   * Log out and optionally wipe all app data.
-   */
   const logout = useCallback(() => {
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('refresh_token');
+    localStorage.removeItem('user_email');
+    localStorage.removeItem('username');
     dispatch({ type: AUTH_ACTIONS.LOGOUT });
   }, []);
 
@@ -124,18 +165,37 @@ export function AuthProvider({ children }) {
     dispatch({ type: AUTH_ACTIONS.CLEAR_ERROR });
   }, []);
 
+  // ── Check if authenticated on mount ──
+  React.useEffect(() => {
+    const token = localStorage.getItem('access_token');
+    const email = localStorage.getItem('user_email');
+    const username = localStorage.getItem('username');
+    if (token && !state.isAuthenticated) {
+      dispatch({
+        type: AUTH_ACTIONS.LOGIN_SUCCESS,
+        payload: {
+          user: { email, username },
+          tokens: {
+            access: token,
+            refresh: localStorage.getItem('refresh_token'),
+          },
+        },
+      });
+    }
+  }, [state.isAuthenticated]);
+
   // ── Memoised value ────────────────────────────────────────
   const value = useMemo(() => ({
-    // State
     isAuthenticated: state.isAuthenticated,
-    loginError:      state.loginError,
-    loginAttempts:   state.loginAttempts,
-    // Actions
+    user: state.user,
+    loginError: state.loginError,
+    loginAttempts: state.loginAttempts,
+    isLoading: state.isLoading,
     login,
+    googleLogin,
     logout,
-    changePassword,
     clearError,
-  }), [state, login, logout, changePassword, clearError]);
+  }), [state, login, googleLogin, logout, clearError]);
 
   return (
     <AuthContext.Provider value={value}>
