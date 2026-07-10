@@ -408,16 +408,16 @@ class QuestGenerationTests(TestCase):
 
     @patch('core.services.ollama_service.OllamaService.generate_text')
     def test_quest_generation_success(self, mock_generate):
-        mock_response = '{"title": "AI Quest", "description": "AI Desc", "category": "body", "difficulty": "hard", "xp_reward": 50}'
+        mock_response = '{"title": "AI Quest", "task_instruction": "AI task instruction", "deliverable": "AI deliverable", "fail_condition": "AI fail"}'
         mock_generate.return_value = mock_response
         quest = QuestGenerationService.get_or_generate_daily_quest(self.user)
         self.assertEqual(quest.title, "AI Quest")
-        self.assertEqual(quest.xp_reward, 50)
+        self.assertGreater(quest.xp_reward, 0)
         self.assertTrue(quest.is_ai_generated)
 
     @patch('core.services.ollama_service.OllamaService.generate_text')
     def test_quest_generation_caches_result(self, mock_generate):
-        mock_response = '{"title": "Cached Quest", "description": "Cached Desc", "category": "mind", "difficulty": "easy", "xp_reward": 15}'
+        mock_response = '{"title": "Cached Quest", "task_instruction": "Cached instruction", "deliverable": "Cached deliverable", "fail_condition": "Cached fail"}'
         mock_generate.return_value = mock_response
         quest = QuestGenerationService.get_or_generate_daily_quest(self.user)
         cached = QuestCacheService.get_cached_quest(self.user)
@@ -425,7 +425,7 @@ class QuestGenerationTests(TestCase):
 
     @patch('core.services.ollama_service.OllamaService.generate_text')
     def test_quest_generation_returns_cached_on_second_call(self, mock_generate):
-        mock_response = '{"title": "Once Quest", "description": "Once Desc", "category": "mind", "difficulty": "easy", "xp_reward": 10}'
+        mock_response = '{"title": "Once Quest", "task_instruction": "Once instruction", "deliverable": "Once deliverable", "fail_condition": "Once fail"}'
         mock_generate.return_value = mock_response
         quest1 = QuestGenerationService.get_or_generate_daily_quest(self.user)
         quest2 = QuestGenerationService.get_or_generate_daily_quest(self.user)
@@ -444,7 +444,7 @@ class QuestGenerationTests(TestCase):
         mock_generate.side_effect = [
             'not valid json',
             'also not valid',
-            '{"title": "Third Try", "description": "Third Desc", "category": "body", "difficulty": "medium", "xp_reward": 25}',
+            '{"title": "Third Try", "task_instruction": "Third instruction", "deliverable": "Third deliverable", "fail_condition": "Third fail"}',
         ]
         quest = QuestGenerationService.get_or_generate_daily_quest(self.user)
         self.assertEqual(quest.title, "Third Try")
@@ -452,7 +452,7 @@ class QuestGenerationTests(TestCase):
 
     @patch('core.services.ollama_service.OllamaService.generate_text')
     def test_quest_generation_creates_user_quest(self, mock_generate):
-        mock_response = '{"title": "UserQuest Test", "description": "Desc", "category": "mind", "difficulty": "easy", "xp_reward": 10}'
+        mock_response = '{"title": "UserQuest Test", "task_instruction": "UserQuest instruction", "deliverable": "UserQuest deliverable", "fail_condition": "UserQuest fail"}'
         mock_generate.return_value = mock_response
         quest = QuestGenerationService.get_or_generate_daily_quest(self.user)
         self.assertTrue(UserQuest.objects.filter(user=self.user, quest=quest).exists())
@@ -472,7 +472,7 @@ class QuestAPITests(TestCase):
 
     @patch('core.services.ollama_service.OllamaService.generate_text')
     def test_today_quest_endpoint(self, mock_generate):
-        mock_response = '{"title": "Today Quest", "description": "Desc", "category": "body", "difficulty": "medium", "xp_reward": 30}'
+        mock_response = '{"title": "Today Quest", "task_instruction": "Today instruction", "deliverable": "Today deliverable", "fail_condition": "Today fail"}'
         mock_generate.return_value = mock_response
         response = self.client.get('/api/quests/today/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -537,7 +537,7 @@ class OllamaServiceTests(TestCase):
     def test_get_available_model_connection_error(self, mock_get):
         mock_get.side_effect = Exception("Connection refused")
         model = OllamaService.get_available_model()
-        self.assertEqual(model, 'llama31-local:latest')
+        self.assertEqual(model, 'qwen3:8b')
 
     @patch('core.services.ollama_service.requests.get')
     def test_is_available_true(self, mock_get):

@@ -21,7 +21,7 @@ export default function Header({ onVoiceToggle, isListening }) {
 
   return (
     <header className="header">
-      <div className="logo">⚡ SOLO LIFE SYSTEM v2</div>
+      <div className="logo">⚡ SOLO LEVELING ASSISTANT</div>
       <div className="header-right">
         <span className="sys-clock">{time}</span>
         <button

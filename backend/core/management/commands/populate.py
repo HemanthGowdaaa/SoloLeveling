@@ -1,6 +1,6 @@
 from django.core.management.base import BaseCommand
 from django.contrib.auth.models import User
-from core.models import Profile, Quest, Interest
+from core.models import Profile, Quest, Interest, SkillNode, SkillNodePrerequisite, InterestEdge
 
 
 SEED_INTERESTS = [
@@ -127,4 +127,60 @@ class Command(BaseCommand):
 
         total_quests = Quest.objects.count()
         self.stdout.write(self.style.SUCCESS(f'Total quests in database: {total_quests}'))
+
+        # ── Seed Skill Tree Nodes ───────────────────────────────
+        skills_data = [
+            {'code': 'python_basics', 'name': 'Python Fundamentals', 'category': 'Programming', 'tier': 'novice', 'description': 'Understand basic variables, conditions, and loops.'},
+            {'code': 'git_basics', 'name': 'Git Version Control', 'category': 'Programming', 'tier': 'novice', 'description': 'Learn staging, commits, and basic repositories.'},
+            {'code': 'file_io_parsers', 'name': 'File Stream Parsing', 'category': 'Programming', 'tier': 'apprentice', 'description': 'Handling text streams and custom config files.'},
+            {'code': 'git_branching', 'name': 'Git Branching & Merge', 'category': 'Programming', 'tier': 'apprentice', 'description': 'Managing branch flows, resolving conflicts, and remotes.'},
+            {'code': 'ast_refactoring', 'name': 'AST Code Refactoring', 'category': 'Programming', 'tier': 'journeyman', 'description': 'Use Abstract Syntax Trees to analyze and rewrite scripts.'},
+            {'code': 'performance_profiling', 'name': 'System Profiling', 'category': 'Programming', 'tier': 'expert', 'description': 'Diagnose execution speed, hot codepaths, and RAM usage.'},
+            {'code': 'teaching_code', 'name': 'Technical Teaching', 'category': 'Programming', 'tier': 'master', 'description': 'Synthesize codebase architectures for lower tier developers.'},
+        ]
+        
+        skill_count = 0
+        for s in skills_data:
+            node, created = SkillNode.objects.get_or_create(
+                code=s['code'],
+                defaults=s
+            )
+            if created:
+                skill_count += 1
+        self.stdout.write(self.style.SUCCESS(f'Populated {skill_count} skill nodes.'))
+
+        # ── Seed Prerequisites ──────────────────────────────────
+        prereqs = [
+            ('file_io_parsers', 'python_basics'),
+            ('git_branching', 'git_basics'),
+            ('ast_refactoring', 'file_io_parsers'),
+            ('performance_profiling', 'ast_refactoring'),
+            ('teaching_code', 'performance_profiling'),
+        ]
+        for node_code, prereq_code in prereqs:
+            try:
+                node = SkillNode.objects.get(code=node_code)
+                prereq = SkillNode.objects.get(code=prereq_code)
+                SkillNodePrerequisite.objects.get_or_create(node=node, prerequisite=prereq)
+            except SkillNode.DoesNotExist:
+                pass
+        self.stdout.write(self.style.SUCCESS('Populated skill tree prerequisites.'))
+
+        # ── Seed Interest Edges ─────────────────────────────────
+        edges_data = [
+            ('Programming', 'Gaming', 'sibling_of'),
+            ('Programming', 'Science', 'sibling_of'),
+            ('Meditation', 'Cooking', 'sibling_of'),
+            ('Drawing', 'Video Editing', 'sibling_of'),
+            ('Video Editing', '3D VFX', 'sibling_of'),
+            ('3D VFX', 'Drawing', 'sibling_of'),
+        ]
+        for src_name, tgt_name, edge_type in edges_data:
+            try:
+                src = Interest.objects.get(name=src_name)
+                tgt = Interest.objects.get(name=tgt_name)
+                InterestEdge.objects.get_or_create(source=src, target=tgt, edge_type=edge_type)
+            except Interest.DoesNotExist:
+                pass
+        self.stdout.write(self.style.SUCCESS('Populated Interest Graph edges.'))
         self.stdout.write(self.style.SUCCESS('Sample data populated successfully'))

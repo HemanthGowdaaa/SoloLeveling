@@ -154,15 +154,61 @@ def complete_quest(request):
         )
 
         if not user_quest.completed:
+            from django.utils import timezone
             user_quest.completed = True
+            user_quest.completed_at = timezone.now()
             user_quest.save()
 
+            # 1. Update Progression State (Stats & Level up)
+            from core.models import UserProgressionState
+            prog_state, _ = UserProgressionState.objects.get_or_create(user=request.user)
+            
+            category_lower = quest.category.lower()
+            if category_lower in ['body', 'physical', 'spiritual']:
+                prog_state.strength_xp += quest.xp_reward
+            elif category_lower in ['mind', 'intellect', 'academic']:
+                prog_state.intelligence_xp += quest.xp_reward
+            elif category_lower in ['creative', 'social', 'artistic']:
+                prog_state.agility_xp += quest.xp_reward
+            else:
+                prog_state.willpower_xp += quest.xp_reward
+
+            prog_state.xp += quest.xp_reward
+
+            # Level-up check: XP_required(L) = 100 * L^1.5
+            leveled_up = False
+            while True:
+                next_level_xp = int(100 * (prog_state.level ** 1.5))
+                if prog_state.xp >= next_level_xp:
+                    prog_state.level += 1
+                    leveled_up = True
+                else:
+                    break
+            prog_state.save()
+
+            # Sync Profile fields for backwards compatibility
             profile = Profile.objects.get(user=request.user)
-            profile.xp += quest.xp_reward
-            profile.totalXp += quest.xp_reward
+            profile.level = prog_state.level
+            profile.xp = int(prog_state.xp)
+            profile.totalXp = int(prog_state.xp)
             profile.save()
 
-            return Response({'message': 'Quest completed!', 'xp_earned': quest.xp_reward}, status=status.HTTP_200_OK)
+            # 2. Advance Skill Tree node
+            if quest.target_skill:
+                from core.services.skill_tree import SkillTreeService
+                SkillTreeService.mark_node_mastered(request.user, quest.target_skill)
+
+            # 3. Boost Interest affinity
+            if quest.target_interest:
+                from core.services.interest_graph import InterestGraphService
+                InterestGraphService.boost_affinity(request.user, quest.target_interest)
+
+            return Response({
+                'message': 'Quest completed!',
+                'xp_earned': quest.xp_reward,
+                'leveled_up': leveled_up,
+                'new_level': prog_state.level
+            }, status=status.HTTP_200_OK)
         else:
             return Response({'message': 'Quest already completed'}, status=status.HTTP_400_BAD_REQUEST)
 

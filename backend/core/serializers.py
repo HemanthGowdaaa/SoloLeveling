@@ -40,7 +40,8 @@ class QuestSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Quest
-        fields = ('id', 'title', 'desc', 'cat', 'diff', 'xp', 'is_daily', 'completed')
+        fields = ('id', 'title', 'desc', 'cat', 'diff', 'xp', 'is_daily', 'completed',
+                  'archetype', 'modifier', 'required_artifact', 'verification_observation')
 
     def get_completed(self, obj):
         request = self.context.get('request')
